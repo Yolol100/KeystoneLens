@@ -10,7 +10,9 @@ import sys
 
 def git_blob_sha(data: bytes) -> str:
     header = b"blob " + str(len(data)).encode("ascii") + b"\0"
-    return hashlib.sha1(header + data).hexdigest()
+    digest = hashlib.sha1(header)
+    digest.update(data)
+    return digest.hexdigest()
 
 
 def tracked_blob_sha(repo_root: Path, source_rel: str) -> str:
