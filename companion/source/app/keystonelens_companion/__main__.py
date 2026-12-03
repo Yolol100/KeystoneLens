@@ -13,7 +13,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from . import __version__
 from .addon_sync import TooltipCacheSync
-from .config import Config, VALID_REGIONS, load_config, log_path, save_config
+from .config import Config, VALID_REGIONS, load_config, log_path, save_config, valid_screenshots_path
 from .engine import ApplicantEngine
 from .metrics import applicant_board_rows
 from .models import EngineState
@@ -220,8 +220,10 @@ class App:
 
     def _save_settings(self) -> None:
         path = self.screenshots_var.get().strip()
-        if not path:
-            messagebox.showerror("KeystoneLens", "Kies eerst de WoW Screenshots map.", parent=self.root)
+        if not valid_screenshots_path(path):
+            messagebox.showerror(
+                "KeystoneLens", "Kies de WoW _retail_/Screenshots-map.", parent=self.root
+            )
             return
 
         cfg = Config(
@@ -279,7 +281,7 @@ class App:
             self.engine.set_wcl(self.wcl)
             threading.Thread(target=self._check_wcl_auth, args=(self.wcl,), daemon=True, name="KL-WCLAuth").start()
             self.watcher = ScreenshotWatcher(
-                Path(self.cfg.screenshots_path),
+                Path(self.cfg.screenshots_path).expanduser(),
                 self.engine.handle_snapshot,
                 lambda status: self.q.put(("status", status)),
             )

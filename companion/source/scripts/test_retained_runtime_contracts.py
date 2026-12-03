@@ -1035,6 +1035,300 @@ class HistoricalRuntimeContracts(unittest.TestCase):
 
 
 class CurrentArchitectureContracts(unittest.TestCase):
+    def test_retail_path_accepts_custom_drives_spaces_unicode_and_offline_drive(self):
+        for value in (
+            r"D:\Games & Apps\World of Warcraft\_retail_\Screenshots",
+            r"E:\Spellen\W" + chr(0xF6) + r"rld of Warcraft\_retail_\Screenshots",
+            r"F:\Games\_RETAIL_\SCREENSHOTS",
+        ):
+            with self.subTest(value=value):
+                self.assertTrue(config.valid_screenshots_path(value))
+                self.assertTrue(Config(screenshots_path=value).ready)
+
+    def test_invalid_screenshot_path_and_existing_file_are_rejected(self):
+        with isolated_fixture() as (temp, _):
+            retail = temp / "_retail_"
+            retail.mkdir()
+            file_path = retail / "Screenshots"
+            file_path.write_text("fixture", encoding="utf-8")
+            for value in ("", str(temp), str(temp / "_classic_" / "Screenshots"),
+                          str(retail / ".." / "_retail_" / "Screenshots"), str(file_path),
+                          "_retail_/Screenshots\0"):
+                with self.subTest(value=value):
+                    self.assertFalse(config.valid_screenshots_path(value))
+                    self.assertFalse(Config(screenshots_path=value).ready)
+            file_path.unlink()
+            file_path.mkdir()
+            self.assertTrue(config.valid_screenshots_path(str(file_path)))
+
+    def test_invalid_path_cannot_save_or_start_runtime(self):
+        from keystonelens_companion import __main__ as module
+        with isolated_fixture() as (temp, _):
+            invalid = str(temp / "_classic_" / "Screenshots")
+            app = module.App.__new__(module.App)
+            app.screenshots_var = Mock()
+            app.screenshots_var.get.return_value = invalid
+            app.root = Mock()
+            app.cfg = Config(client_id="fixture-id", client_secret="fixture-secret", screenshots_path=invalid)
+            with patch.object(module, "save_config") as save, patch.object(
+                module.messagebox, "showerror"
+            ) as error, patch.object(app, "start_runtime") as start:
+                app._save_settings()
+                error.assert_called_once()
+                save.assert_not_called()
+                start.assert_not_called()
+            app._shutdown_started = False
+            app.watcher = None
+            app.wcl = None
+            app.engine = Mock()
+            app.status_var = Mock()
+            with patch.object(module, "TooltipCacheSync") as sync, patch.object(
+                module, "WCLClient"
+            ) as wcl_client, patch.object(module, "ScreenshotWatcher") as watcher:
+                app.start_runtime()
+                sync.assert_not_called()
+                wcl_client.assert_not_called()
+                watcher.assert_not_called()
+                app.engine.set_wcl.assert_called_once_with(None)
+                app.status_var.set.assert_called_once()
+
+    def test_partial_listing_change_preserves_rows_but_invalidates_old_evidence(self):
+        from keystonelens_companion.models import WCLBracket, WCLResult
+        updates = []
+        engine = ApplicantEngine(None, updates.append)
+        try:
+            old = Listing(activity_id=1, key_level=10, dungeon_name="Altar of Fangs")
+            new = Listing(activity_id=2, key_level=11, dungeon_name="Murder Row")
+            a = Applicant(1, 1, 1, 71, 600, 0, 0, 2, "One-Realm")
+            b = Applicant(2, 1, 1, 71, 600, 0, 0, 2, "Two-Realm")
+            engine.handle_snapshot(Snapshot(old, None, (a, b), listing_generation=9))
+            view = engine._views[b.identity]
+            revision = view.revision
+            view.wcl = WCLResult("Two", "Realm", "Altar of Fangs", 71, None, time.time(),
+                                 target_key=10, metric_brackets={"dps": WCLBracket(10, 90, 90, 1, 90)},
+                                 source_season="midnight-s2")
+            view.wcl_status = "ready"
+            engine.handle_snapshot(Snapshot(new, None, (a,), listing_generation=9, applicants_unavailable=True))
+            self.assertEqual({row.applicant.name for row in updates[-1].rows}, {"One-Realm", "Two-Realm"})
+            kept = engine._views[b.identity]
+            self.assertEqual(kept.snapshot_listing, new)
+            self.assertIsNone(kept.wcl)
+            self.assertEqual(kept.wcl_status, "disabled")
+            self.assertGreater(kept.revision, revision)
+            engine.handle_snapshot(Snapshot(new, None, (a,), listing_generation=9))
+            self.assertEqual([r.applicant.name for r in updates[-1].rows], ["One-Realm"])
+        finally:
+            engine.stop()
+
+    def test_title_only_edit_preserves_same_dungeon_wcl_evidence(self):
+        from keystonelens_companion.models import WCLBracket, WCLResult
+        updates = []
+        engine = ApplicantEngine(None, updates.append)
+        try:
+            old = Listing(activity_id=1, key_level=10, dungeon_name="Altar of Fangs", listing_name="Old")
+            new = Listing(activity_id=1, key_level=10, dungeon_name="Altar of Fangs", listing_name="New")
+            a = Applicant(1, 1, 1, 71, 600, 0, 0, 2, "One-Realm")
+            engine.handle_snapshot(Snapshot(old, None, (a,), listing_generation=7))
+            view = engine._views[a.identity]
+            revision = view.revision
+            evidence = WCLResult("One", "Realm", old.dungeon_name, 71, None, time.time(),
+                                 target_key=10, metric_brackets={"dps": WCLBracket(10, 90, 90, 1, 90)},
+                                 source_season="midnight-s2")
+            view.wcl = evidence
+            view.wcl_status = "ready"
+            engine.handle_snapshot(Snapshot(new, None, (a,), listing_generation=7))
+            kept = engine._views[a.identity]
+            self.assertEqual(kept.snapshot_listing, new)
+            self.assertIs(kept.wcl, evidence)
+            self.assertEqual(kept.revision, revision)
+        finally:
+            engine.stop()
+
+    def test_poll_surfaces_preload_write_failure(self):
+        import queue
+        from keystonelens_companion.__main__ import App
+        from keystonelens_companion.models import EngineState
+        app = App.__new__(App)
+        app._shutdown_started = False
+        app.q = queue.Queue()
+        app.root = Mock()
+        app.status_var = Mock()
+        app._render_applicants = Mock()
+        app.tooltip_sync = Mock()
+        app.tooltip_sync.write.return_value = False
+        app.tooltip_sync.last_error = "simulated locked Data.lua"
+        state = EngineState(None, (), (), "Ready", revision=1)
+        app.q.put(("state", state))
+        app._poll()
+        app._render_applicants.assert_called_once_with(state)
+        status = app.status_var.set.call_args.args[0].casefold()
+        self.assertIn("preload-fout", status)
+        self.assertIn("simulated locked data.lua", status)
+        app.root.after.assert_called_once()
+
+    def test_current_config_defaults_and_normalization(self):
+        cfg = config._normalize_config({})
+        self.assertEqual(cfg.region, "EU")
+        self.assertEqual(cfg.cache_ttl_seconds, config.DEFAULT_CACHE_TTL_SECONDS)
+        self.assertFalse(cfg.ready)
+        self.assertFalse(cfg.wcl_configured)
+        for invalid in (True, -1, 1_000_000_000, "bad", float("inf")):
+            cfg = config._normalize_config({"region": "not-a-region", "cache_ttl_seconds": invalid,
+                                            "score_min": 1, "show_wcl": False})
+            self.assertEqual(cfg.region, "EU")
+            self.assertEqual(cfg.cache_ttl_seconds, config.DEFAULT_CACHE_TTL_SECONDS)
+            self.assertNotIn("score_min", config._config_payload(cfg))
+        cfg = config._normalize_config({"region": " us ", "cache_ttl_seconds": 600})
+        self.assertEqual((cfg.region, cfg.cache_ttl_seconds), ("US", 600))
+
+    def test_cleanup_signals_and_closes_before_joining_engine(self):
+        from keystonelens_companion.__main__ import App
+        app = App.__new__(App)
+        calls = []
+        app._shutdown_cleaned = False
+        app._shutdown_started = True
+        app._shutdown_step_timeout = 0.5
+        app._shutdown_warnings = []
+        app._arm_force_exit_watchdog = Mock()
+        app.watcher = Mock()
+        app.wcl = Mock()
+        app.engine = Mock()
+        app.watcher.request_stop.side_effect = lambda: calls.append("watcher-request")
+        app.engine.request_stop.side_effect = lambda: calls.append("engine-request")
+        app.watcher.stop.side_effect = lambda **kw: calls.append("watcher-stop")
+        app.wcl.close.side_effect = lambda: calls.append("wcl-close")
+        app.engine.stop.side_effect = lambda **kw: calls.append("engine-stop")
+        app._cleanup_after_ui()
+        self.assertLess(calls.index("engine-request"), calls.index("engine-stop"))
+        self.assertLess(calls.index("wcl-close"), calls.index("engine-stop"))
+        self.assertLess(calls.index("watcher-request"), calls.index("watcher-stop"))
+        self.assertIsNone(app.wcl)
+        self.assertIsNone(app.watcher)
+
+    def test_season_provenance_cache_roundtrip_and_rejection(self):
+        from dataclasses import replace, asdict
+        from keystonelens_companion.models import WCLBracket, WCLResult
+        with isolated_fixture() as (temp, _):
+            path = temp / "wcl.json"
+            good = WCLResult("Applicant", "Realm", "Altar of Fangs", 71, None, time.time(),
+                             target_key=10, metric_brackets={"dps": WCLBracket(10, 90, 90, 1, 90)},
+                             source_season="midnight-s2")
+            bad = replace(good, source_season="midnight-s1")
+            cache = WCLCache(path)
+            cache.put("EU", bad)
+            self.assertEqual(cache.count(), 0)
+            cache.put("EU", good)
+            cache = WCLCache(path)
+            query = ("EU", "Realm", "Applicant", 71, "Altar of Fangs", 10)
+            self.assertEqual(cache.get(*query).source_season, "midnight-s2")
+            self.assertIsNone(cache.get("US", *query[1:]))
+            self.assertIsNone(cache.get("EU", "OtherRealm", *query[2:]))
+            self.assertIsNone(cache.get("EU", "Realm", "Applicant", 65, "Altar of Fangs", 10))
+            self.assertIsNone(cache.get("EU", "Realm", "Applicant", 71, "Magisters' Terrace", 10))
+            key = cache._key(*query)
+            cache._data[key] = asdict(bad)
+            self.assertIsNone(cache.get(*query))
+            cache._data[key] = asdict(bad)
+            self.assertEqual(cache.count(), 0)
+            path.write_text(json.dumps({key: asdict(bad)}), encoding="utf-8")
+            self.assertEqual(WCLCache(path).count(), 0)
+            # Preserve existing context-version keyed rows with no explicit source,
+            # rather than claiming their provenance was freshly confirmed.
+            cache.put("EU", replace(good, source_season=""))
+            self.assertEqual(cache.get(*query).source_season, "")
+
+    def test_provider_binds_fresh_season_and_never_relabels_contradiction(self):
+        from dataclasses import replace
+        from keystonelens_companion.models import WCLBracket, WCLResult
+        with isolated_fixture() as (temp, _):
+            cache = WCLCache(temp / "wcl.json")
+            client = WCLClient("fixture-id", "fixture-secret", cache)
+            job = ("Applicant", "realm", "Realm", "EU", 71, "Altar of Fangs", 10)
+            base = WCLResult("Applicant", "Realm", "Altar of Fangs", 71, None, time.time(),
+                             target_key=10, metric_brackets={"dps": WCLBracket(10, 90, 90, 1, 90)})
+            try:
+                def inject(result):
+                    def deliver(group, results):
+                        results[group[0][0]] = result
+                    return deliver
+                with patch.object(client, "_fetch_group", side_effect=inject(replace(base, source_season="midnight-s1"))):
+                    actual = client.fetch_batch_current_dungeon([job])[0]
+                    self.assertIn("source season mismatch", actual.error)
+                    self.assertEqual(cache.count(), 0)
+                with patch.object(client, "_fetch_group", side_effect=inject(base)):
+                    actual = client.fetch_batch_current_dungeon([job])[0]
+                    self.assertEqual(actual.source_season, "midnight-s2")
+                    self.assertEqual(actual.metric_brackets, base.metric_brackets)
+                self.assertEqual(cache.get("EU", "Realm", "Applicant", 71, "Altar of Fangs", 10).source_season,
+                                 "midnight-s2")
+            finally:
+                client.close()
+
+    def test_preload_and_display_reject_contradictory_season(self):
+        from dataclasses import replace
+        from keystonelens_companion.models import ApplicantView, WCLBracket, WCLResult
+        from keystonelens_companion.addon_sync import _rows_to_records
+        from keystonelens_companion.preload_refresh import PreloadRefresher
+        from keystonelens_companion.metrics import role_metric
+        with isolated_fixture() as (temp, _):
+            fetched = time.time() - 90
+            good = WCLResult("Applicant", "Realm", "Altar of Fangs", 71, None, fetched,
+                             target_key=10, metric_brackets={"dps": WCLBracket(10, 90, 90, 1, 90)},
+                             source_season="midnight-s2")
+            view = ApplicantView(Applicant(1,1,1,71,600,0,0,2,"Applicant-Realm"),
+                                 Listing(key_level=10,dungeon_name="Altar of Fangs"),
+                                 "EU", wcl=good, wcl_status="ready")
+            self.assertEqual(role_metric(view), ("DPS",90.0))
+            rec = _rows_to_records([view])[1][0]
+            self.assertEqual((rec["season"],rec["fetched_at"]), ("midnight-s2",fetched))
+            self.assertEqual(PreloadRefresher._record_from_result(good,71,"Altar of Fangs")["fetched_at"], fetched)
+            for bad in (replace(good,source_season="midnight-s1"),replace(good,source_season="unknown")):
+                view.wcl = bad
+                self.assertIsNone(role_metric(view))
+                self.assertEqual(_rows_to_records([view])[1], [])
+                self.assertIsNone(PreloadRefresher._record_from_result(bad,71,"Altar of Fangs"))
+            self.assertIsNone(PreloadRefresher._record_from_result(good,65,"Altar of Fangs"))
+            self.assertIsNone(PreloadRefresher._record_from_result(good,71,"Murder Row"))
+            for bad in (replace(good,dungeon_name="Murder Row"),replace(good,spec_id=65)):
+                view.wcl = bad
+                self.assertIsNone(role_metric(view))
+                self.assertEqual(_rows_to_records([view])[1], [])
+            season1 = replace(good,dungeon_name="Magisters' Terrace",source_season="midnight-s1")
+            view.wcl = season1
+            view.snapshot_listing = Listing(key_level=10,dungeon_name="Magisters' Terrace")
+            self.assertEqual(_rows_to_records([view])[1], [])
+            self.assertIsNone(PreloadRefresher._record_from_result(season1,71,"Magisters' Terrace"))
+
+    def test_async_engine_rejects_explicit_wrong_season_result(self):
+        import threading
+        from dataclasses import replace
+        from keystonelens_companion.models import WCLBracket, WCLResult
+        ready = threading.Event()
+        updates = []
+        def update(state):
+            updates.append(state)
+            if any(row.wcl_status == "error" for row in state.rows):
+                ready.set()
+        class Client:
+            def fetch_batch_current_dungeon(self,jobs,**kw):
+                return [
+                    WCLResult(name,realm,dungeon,spec,None,time.time(),target_key=target,
+                              metric_brackets={"dps":WCLBracket(10,90,90,1,90)},
+                              source_season="midnight-s1")
+                    for name,slug,realm,region,spec,dungeon,target in jobs
+                ]
+        engine = ApplicantEngine(Client(), update)
+        try:
+            engine.handle_snapshot(Snapshot(Listing(key_level=10,dungeon_name="Altar of Fangs"),None,
+                                            (Applicant(1,1,1,71,600,0,0,2,"Applicant-Realm"),),listing_generation=1))
+            self.assertTrue(ready.wait(3), "mismatch never surfaced as a provider error")
+            row = updates[-1].rows[0]
+            self.assertEqual(row.wcl_status,"error")
+            self.assertIn("source season mismatch",row.wcl.error)
+            self.assertFalse(row.wcl.metric_brackets)
+        finally:
+            engine.stop()
+
     def test_registry_keeps_eight_current_dungeons_in_production_zone(self):
         from keystonelens_companion.registries import ACTIVE_SEASON_KEY
         self.assertEqual(ACTIVE_SEASON_KEY, "midnight-s2")
@@ -1124,6 +1418,91 @@ class CurrentArchitectureContracts(unittest.TestCase):
             self.assertIn("[FATAL]", log.read_text(encoding="utf-8"))
             self.assertIn("controlled-tail", log.read_text(encoding="utf-8"))
             self.assertLess(log.stat().st_size, app.CRASH_LOG_TAIL_BYTES + 1024)
+
+
+class CurrentSourceContracts(unittest.TestCase):
+    def test_portable_builder_retains_historical_hygiene(self):
+        text = (ROOT / "portable/build-portable.ps1").read_text(encoding="utf-8")
+        markers = (
+            r"runtime\windows-x64.json", r"runtime\requirements-runtime.lock",
+            r"scripts\make_deterministic_zip.py",
+            "Remove-Item -LiteralPath (Join-Path $Runtime 'Scripts')",
+            r"Lib\site-packages\pip", "Remove-Item -LiteralPath (Join-Path $Packages 'bin')",
+            "-Filter 'RECORD'", "Remove-GeneratedPythonArtifacts -Root $Stage",
+            "& $Python -B -I", r"& $Python -B (Join-Path $SourceRoot 'scripts\make_deterministic_zip.py')",
+            "generated __pycache__ directories", "unused pip-generated console scripts",
+            "pip-generated RECORD metadata", r"'Lib\ensurepip', 'Lib\venv', 'tcl\nmake'",
+            "Portable runtime must contain exactly python.exe and pythonw.exe as executable files.",
+            "KeystoneLens-Setup.exe", "KeystoneLens.exe", "KeystoneLens-Uninstall.exe", "KeystoneLens-WoW-Watcher.exe",
+        )
+        for marker in markers:
+            self.assertIn(marker, text)
+        self.assertNotIn(r"installer\windows", text)
+
+    def test_current_version_and_no_legacy_qr_dependency(self):
+        version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        self.assertRegex(version,r"^\d+\.\d+\.\d+$")
+        for relative, marker in (
+            ("app/keystonelens_companion/__init__.py", f'__version__ = "{version}"'),
+            ("data-addon/KeystoneLensCompanionData/KeystoneLensCompanionData.toc", f"## Version: {version}"),
+        ):
+            self.assertIn(marker,(ROOT/relative).read_text(encoding="utf-8").splitlines())
+        self.assertIn(f"## Version: {version}",(REPO_ROOT/"addon/KeystoneLensBridge/KeystoneLensBridge.toc").read_text(encoding="utf-8").splitlines())
+        lock = (ROOT / "runtime/requirements-runtime.lock").read_text(encoding="utf-8")
+        direct = (ROOT / "runtime/requirements-runtime.txt").read_text(encoding="utf-8")
+        builder = (ROOT / "portable/build-portable.ps1").read_text(encoding="utf-8")
+        self.assertNotIn("pyzbar",(lock+direct+builder).lower())
+        self.assertIn("zxing-cpp==3.1.1",lock)
+        self.assertIn("--require-hashes",builder)
+        self.assertIn("--no-deps",builder)
+
+    def test_required_validation_triggers_on_all_main_pull_requests(self):
+        text = (REPO_ROOT/".github/workflows/verify-keystonelens.yml").read_text(encoding="utf-8")
+        trigger = text.split("\n  pull_request:\n",1)[1].split("\n  workflow_dispatch:",1)[0]
+        self.assertIn("branches: [main]",trigger)
+        self.assertNotIn("paths:",trigger)
+        self.assertNotIn("paths-ignore:",trigger)
+        gate = text.split("\n  validate:\n",1)[1]
+        self.assertIn("needs: [source, portable-windows]",gate)
+        self.assertIn("if: $" + "{{ always() }}",gate)
+        self.assertIn('test "$SOURCE_RESULT" = success',gate)
+        self.assertIn('test "$PACKAGE_RESULT" = success',gate)
+
+    def test_observation_boundary_audit_keeps_all_original_tokens(self):
+        text = (ROOT/"scripts/audit_retained_security.py").read_text(encoding="utf-8")
+        self.assertIn("validate_companion_observation_boundary(files)",text)
+        for token in ("SendInput","keybd_event","mouse_event","ReadProcessMemory","WriteProcessMemory",
+                      "VirtualAllocEx","CreateRemoteThread","SetWindowsHookEx","pyautogui","pynput"):
+            self.assertIn(token,text)
+
+    def test_preload_uses_exact_context_and_no_legacy_consumer(self):
+        from keystonelens_companion.preload import render_lua_dataset,ACTIVE_SEASON_KEY
+        now=time.time()
+        record={"full_name":"Applicant-Realm","spec_id":71,"dungeon":"Altar of Fangs",
+                "season":ACTIVE_SEASON_KEY,"metric":"DPS","percentile":85.0,"fetched_at":now}
+        data=render_lua_dataset("EU",[record],now=now)
+        self.assertIn('["Applicant-Realm|71|altaroffangs"]',data)
+        self.assertIn("_G.KeystoneLensPreloadV4 = {",data)
+        self.assertNotIn("_G.KeystoneLensTooltipCache = {",data)
+        self.assertNotIn("_G.KeystoneLensTooltipCacheV2 = {",data)
+        bad=dict(record,spec_id=0)
+        self.assertNotIn("Applicant-Realm",render_lua_dataset("EU",[bad],now=now))
+        tooltip=(REPO_ROOT/"addon/KeystoneLensBridge/Core/Tooltip.lua").read_text(encoding="utf-8")
+        self.assertIn("KeystoneLensPreloadV4",tooltip)
+        self.assertNotIn("KeystoneLensTooltipCacheV2",tooltip)
+
+    def test_current_board_preserves_error_loading_and_same_spec_rows(self):
+        from keystonelens_companion.models import ApplicantView,WCLBracket,WCLResult
+        from keystonelens_companion.metrics import applicant_board_rows
+        def view(n,pct=None,status="ready"):
+            a=Applicant(1,1,1,71,600,0,0,2,n+"-Realm")
+            w=None if pct is None else WCLResult(n,"Realm","Altar of Fangs",71,None,time.time(),
+                    metric_brackets={"dps":WCLBracket(10,pct,pct,1,pct)},source_season="midnight-s2")
+            return ApplicantView(a,Listing(key_level=10,dungeon_name="Altar of Fangs"),"EU",wcl=w,wcl_status=status)
+        rows=applicant_board_rows([view("Zed",80),view("Alpha",80),view("Bad",None,"error"),view("Pending",None,"loading")])
+        self.assertEqual([row[0] for row in rows],["Alpha-Realm","Zed-Realm","Bad-Realm","Pending-Realm"])
+        self.assertEqual(rows[2][1],"WCL fout")
+        self.assertTrue(rows[3][1].startswith("Laden"))
 
 
 if __name__ == "__main__":

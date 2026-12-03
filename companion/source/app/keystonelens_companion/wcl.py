@@ -1,5 +1,5 @@
 from __future__ import annotations
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import json
 import math
 import statistics
@@ -13,7 +13,7 @@ import requests
 from .config import cache_path
 from .constants import DUNGEONS, HEALER_SPECS, SPEC_CLASS_NAMES, SPEC_NAMES
 from .models import WCLBracket, WCLResult
-from .registries import canonical_dungeon_name, season_for_dungeon, wcl_zone_for_dungeon
+from .registries import canonical_dungeon_name, season_for_dungeon, source_season_matches, wcl_zone_for_dungeon
 
 OAUTH_URL = "https://www.warcraftlogs.com/oauth/token"
 API_URL = "https://www.warcraftlogs.com/api/v2/client"
@@ -122,6 +122,8 @@ class WCLCache:
                 continue
             if row.get("error"):
                 continue
+            if not source_season_matches(str(row.get("dungeon_name") or ""), row.get("source_season", "")):
+                continue
             raw_bracket = row.get("bracket")
             raw_metrics = row.get("metric_brackets")
             if raw_bracket is not None and _cached_bracket(raw_bracket) is None:
@@ -213,7 +215,10 @@ class WCLCache:
             if row is not None:
                 raw_bracket = row.get("bracket")
                 bracket = _cached_bracket(raw_bracket)
-                invalid_evidence = raw_bracket is not None and bracket is None
+                invalid_evidence = (
+                    (raw_bracket is not None and bracket is None)
+                    or not source_season_matches(dungeon, row.get("source_season", ""))
+                )
                 metric_brackets: dict[str, WCLBracket] = {}
                 raw_metrics = row.get("metric_brackets")
                 if isinstance(raw_metrics, dict):
@@ -266,6 +271,8 @@ class WCLCache:
         pending: list[tuple[str, WCLResult]] = []
         for region, result in items:
             if not isinstance(result, WCLResult):
+                continue
+            if not source_season_matches(result.dungeon_name, result.source_season):
                 continue
             # Only successful evidence and true character-not-found are
             # persisted. Transient/API errors must remain retryable.
@@ -675,6 +682,19 @@ class WCLClient:
             )
             for index, result in enumerate(results)
         ]
+        # Bind newly fetched evidence to its request's dungeon season. Never
+        # relabel contradictory provider provenance as current-season evidence.
+        for index, _job in misses:
+            result = finalized[index]
+            name, _slug, realm, _region, spec_id, dungeon, target = jobs[index]
+            season = season_for_dungeon(dungeon)
+            if not source_season_matches(dungeon, result.source_season):
+                finalized[index] = WCLResult(
+                    name, realm, dungeon, spec_id, None, time.time(),
+                    target_key=target, error="WCL source season mismatch",
+                )
+            elif not result.error and not result.source_season and season:
+                finalized[index] = replace(result, source_season=season.key)
         # Persist all fresh misses in a single atomic rewrite. Rewriting the
         # cache once per applicant was measurable disk overhead on larger queues.
         if not self._closed.is_set():

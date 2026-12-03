@@ -4,6 +4,7 @@ import math
 
 from .constants import HEALER_SPECS
 from .models import ApplicantView
+from .registries import canonical_dungeon_name, source_season_matches
 
 
 def safe_percentile(value: float | int | None) -> float | None:
@@ -20,6 +21,13 @@ def role_metric(view: ApplicantView) -> tuple[str, float] | None:
     """Return the one public metric KeystoneLens is allowed to surface."""
     wcl = view.wcl
     if not wcl or wcl.error or wcl.not_found:
+        return None
+    dungeon = view.snapshot_listing.dungeon_name if view.snapshot_listing else wcl.dungeon_name
+    if (
+        not source_season_matches(dungeon, wcl.source_season)
+        or canonical_dungeon_name(wcl.dungeon_name) != canonical_dungeon_name(dungeon)
+        or wcl.spec_id != view.applicant.spec_id
+    ):
         return None
 
     metric_key = "hps" if view.applicant.spec_id in HEALER_SPECS else "dps"
