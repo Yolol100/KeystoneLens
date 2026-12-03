@@ -9,7 +9,7 @@ from .config import local_app_dir
 from .constants import HEALER_SPECS, SPEC_NAMES
 from .metrics import safe_percentile
 from .preload import MAX_RECORDS
-from .registries import ACTIVE_SEASON_KEY, SEASON_REGISTRY
+from .registries import ACTIVE_SEASON_KEY, SEASON_REGISTRY, canonical_dungeon_name, season_for_dungeon, source_season_matches
 from .util import realm_slug
 from .wcl import WCLClient
 
@@ -68,6 +68,14 @@ class PreloadRefresher:
     @staticmethod
     def _record_from_result(result, spec_id: int, dungeon: str) -> dict[str, object] | None:
         if result is None or result.error or result.not_found:
+            return None
+        season = season_for_dungeon(dungeon)
+        if (
+            season is None or season.key != ACTIVE_SEASON_KEY
+            or not source_season_matches(dungeon, result.source_season)
+            or canonical_dungeon_name(result.dungeon_name) != canonical_dungeon_name(dungeon)
+            or result.spec_id != spec_id
+        ):
             return None
         metric_key = "hps" if spec_id in HEALER_SPECS else "dps"
         bracket = result.metric_brackets.get(metric_key)

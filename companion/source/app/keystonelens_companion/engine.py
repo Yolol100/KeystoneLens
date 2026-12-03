@@ -7,7 +7,7 @@ from typing import Callable
 
 from .constants import ACTIVITY_TO_DUNGEON, REGION_NAMES
 from .models import ApplicantView, EngineState, Listing, Snapshot, WCLResult
-from .registries import canonical_dungeon_name
+from .registries import canonical_dungeon_name, source_season_matches
 from .util import realm_slug, split_name_realm
 from .wcl import WCLClient
 
@@ -352,6 +352,11 @@ class ApplicantEngine:
                     if not view.snapshot_listing or view.snapshot_listing.dungeon_name != dungeon:
                         continue
 
+                    if result is not None and not source_season_matches(dungeon, result.source_season):
+                        result = WCLResult(
+                            name, realm, dungeon, spec_id, None, time.time(),
+                            target_key=target, error="WCL source season mismatch",
+                        )
                     view.wcl = result
                     if result is None:
                         view.wcl_status = "disabled"

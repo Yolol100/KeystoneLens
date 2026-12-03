@@ -1,0 +1,255 @@
+{
+  "bomFormat": "CycloneDX",
+  "components": [
+    {
+      "bom-ref": "companion:0.15.9",
+      "name": "KeystoneLens Companion",
+      "properties": [
+        {
+          "name": "keystonelens:license-scope",
+          "value": "See LICENSE-SCOPE.md; no repository-wide grant"
+        }
+      ],
+      "type": "application",
+      "version": "0.15.9"
+    },
+    {
+      "bom-ref": "bridge:0.15.9",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "KeystoneLensBridge",
+      "type": "application",
+      "version": "0.15.9"
+    },
+    {
+      "bom-ref": "data-addon:0.15.9",
+      "name": "KeystoneLensCompanionData",
+      "properties": [
+        {
+          "name": "keystonelens:license-scope",
+          "value": "See LICENSE-SCOPE.md"
+        }
+      ],
+      "type": "application",
+      "version": "0.15.9"
+    },
+    {
+      "bom-ref": "luaqrcode:81aac5204afc248e9a7d177e76aa4996a943dbb72baac6cf207180004cc590bd",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/speedata/luaqrcode"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "81aac5204afc248e9a7d177e76aa4996a943dbb72baac6cf207180004cc590bd"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "name": "luaqrcode",
+      "type": "library"
+    },
+    {
+      "bom-ref": "cpython:3.13.15",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://www.python.org/ftp/python/3.13.15/python-3.13.15-amd64.exe"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "Python Software Foundation License Version 2"
+          }
+        }
+      ],
+      "name": "CPython",
+      "properties": [
+        {
+          "name": "keystonelens:installer-sha256",
+          "value": "edec09c4853aeae9ac36efb8c9f95b6b8e2fee65eee56d9767a8b7c69c574403"
+        }
+      ],
+      "type": "framework",
+      "version": "3.13.15"
+    },
+    {
+      "bom-ref": "pkg:pypi/certifi@2026.10.18",
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "name": "certifi",
+      "properties": [
+        {
+          "name": "keystonelens:wheel-input-sha256",
+          "value": "73191c47aaa79da394e8fee2dbc2ec827432cab56311122c9e47abf79e390f62"
+        }
+      ],
+      "purl": "pkg:pypi/certifi@2026.10.18",
+      "type": "library",
+      "version": "2026.10.18"
+    },
+    {
+      "bom-ref": "pkg:pypi/charset-normalizer@3.4.9",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "charset-normalizer",
+      "properties": [
+        {
+          "name": "keystonelens:wheel-input-sha256",
+          "value": "fe2c7201c642b7c308f1675355ad7ff7b66acfe3541625efe5a3ad38f29d6115"
+        }
+      ],
+      "purl": "pkg:pypi/charset-normalizer@3.4.9",
+      "type": "library",
+      "version": "3.4.9"
+    },
+    {
+      "bom-ref": "pkg:pypi/idna@3.18",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "name": "idna",
+      "properties": [
+        {
+          "name": "keystonelens:wheel-input-sha256",
+          "value": "7f952cbe720b688055e3f87de14f5c3e5fdaa8bc3928985c4077ca689de849a2"
+        }
+      ],
+      "purl": "pkg:pypi/idna@3.18",
+      "type": "library",
+      "version": "3.18"
+    },
+    {
+      "bom-ref": "pkg:pypi/pillow@13.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT-CMU"
+          }
+        }
+      ],
+      "name": "pillow",
+      "properties": [
+        {
+          "name": "keystonelens:wheel-input-sha256",
+          "value": "9dda0788a9932776a75d8bcc020076edc308ce2508b51f6739a45e3158b3fc42"
+        }
+      ],
+      "purl": "pkg:pypi/pillow@13.0.0",
+      "type": "library",
+      "version": "13.0.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/requests@2.34.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "requests",
+      "properties": [
+        {
+          "name": "keystonelens:wheel-input-sha256",
+          "value": "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0"
+        }
+      ],
+      "purl": "pkg:pypi/requests@2.34.2",
+      "type": "library",
+      "version": "2.34.2"
+    },
+    {
+      "bom-ref": "pkg:pypi/urllib3@2.8.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "urllib3",
+      "properties": [
+        {
+          "name": "keystonelens:wheel-input-sha256",
+          "value": "0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3"
+        }
+      ],
+      "purl": "pkg:pypi/urllib3@2.8.0",
+      "type": "library",
+      "version": "2.8.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/zxing-cpp@3.1.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "zxing-cpp",
+      "properties": [
+        {
+          "name": "keystonelens:wheel-input-sha256",
+          "value": "29f98a91148171460b47a942d137ecc90c4b8097636f23cca65263a56bb025d3"
+        }
+      ],
+      "purl": "pkg:pypi/zxing-cpp@3.1.1",
+      "type": "library",
+      "version": "3.1.1"
+    }
+  ],
+  "metadata": {
+    "component": {
+      "bom-ref": "product:0.15.9",
+      "name": "KeystoneLens",
+      "type": "application",
+      "version": "0.15.9"
+    },
+    "properties": [
+      {
+        "name": "keystonelens:scope",
+        "value": "Declared product component inventory; embedded native subcomponents not exhaustively identified"
+      },
+      {
+        "name": "keystonelens:runtime-lock-sha256",
+        "value": "313689e25fbc536d9112f6c8aa56bb43827434ee06eb734eeaf3535ff778c724"
+      },
+      {
+        "name": "keystonelens:license-scope-sha256",
+        "value": "479a79f0d9dcf4f8fb5d62edc25b4755d804028cb22f61564b00246230fdfe07"
+      }
+    ]
+  },
+  "specVersion": "1.6",
+  "version": 1
+}

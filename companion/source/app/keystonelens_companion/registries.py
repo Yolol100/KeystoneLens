@@ -86,3 +86,11 @@ def season_for_dungeon(name: str) -> SeasonDefinition | None:
 def wcl_zone_for_dungeon(name: str) -> int | None:
     season = season_for_dungeon(name)
     return WCL_ZONE_BY_SEASON.get(season.key) if season else None
+
+
+def source_season_matches(dungeon: str, source: str) -> bool:
+    """Reject contradictory explicit provenance; older context-keyed rows may be unmarked."""
+    if source == "":
+        return True
+    season = season_for_dungeon(dungeon)
+    return season is not None and source == season.key

@@ -7,6 +7,7 @@ import ctypes
 from ctypes import wintypes
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,26 @@ MAX_CONFIG_FILE_BYTES = 1 * 1024 * 1024
 VALID_REGIONS = ("EU", "US", "KR", "TW", "CN")
 
 
+def valid_screenshots_path(value: str) -> bool:
+    """Accept Retail screenshot folders, including temporarily offline drives."""
+    raw = str(value or "").strip()
+    if not raw or "\0" in raw:
+        return False
+    parts = [part for part in re.split(r"[\\/]+", raw.rstrip("\\/")) if part]
+    if (
+        len(parts) < 2
+        or parts[-1].casefold() != "screenshots"
+        or parts[-2].casefold() != "_retail_"
+        or ".." in parts
+    ):
+        return False
+    try:
+        path = Path(raw).expanduser()
+        return not path.exists() or path.is_dir()
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
 @dataclass
 class Config:
     client_id: str = ""
@@ -30,7 +51,7 @@ class Config:
 
     @property
     def ready(self) -> bool:
-        return bool(self.screenshots_path.strip())
+        return valid_screenshots_path(self.screenshots_path)
 
     @property
     def wcl_configured(self) -> bool:
