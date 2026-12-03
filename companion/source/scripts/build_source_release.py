@@ -161,9 +161,12 @@ def verify_archive(path: Path, files: dict[str,bytes]) -> None:
         names=z.namelist()
         if len(names)!=len(set(n.casefold() for n in names)) or set(names)!=set(files) or z.testzip() is not None:
             raise ValueError("Archive inventory/CRC mismatch")
-        for n in names:
+        for info in z.infolist():
+            n=info.filename
             safe_path(n)
-            if z.read(n)!=files[n]:
+            if info.is_dir() or stat.S_IFMT(info.external_attr >> 16) != stat.S_IFREG:
+                raise ValueError("Unexpected non-regular archive member: "+n)
+            if z.read(info)!=files[n]:
                 raise ValueError("Archive bytes mismatch: "+n)
 
 
@@ -174,7 +177,12 @@ def build(out: Path, tag: str | None = None, files: dict[str,bytes] | None = Non
     version=version_of(files,tag)
     if files.get(BOM)!=bom_bytes(files):
         raise ValueError("Product BOM differs from canonical input pins/license inventory")
-    required=("SECURITY.md",".github/CODEOWNERS",SOURCE+"portable/build-portable.ps1",SOURCE+"scripts/BUILD-RELEASE.sh",BRIDGE+"LICENSE",BRIDGE+"THIRD-PARTY-NOTICES.txt")
+    required=("SECURITY.md",".github/CODEOWNERS",".github/workflows/verify-keystonelens.yml",
+              SOURCE+"portable/build-portable.ps1",SOURCE+"scripts/BUILD-RELEASE.sh",
+              SOURCE+"scripts/build_source_release.py",SOURCE+"scripts/audit_retained_security.py",
+              SOURCE+"scripts/test_release_policy.py",SOURCE+"scripts/compare_independent_builds.py",
+              SOURCE+"scripts/prepare_release_bundle.py",SOURCE+"scripts/test_release_preparation.py",
+              BRIDGE+"LICENSE",BRIDGE+"THIRD-PARTY-NOTICES.txt")
     if not all(n in files for n in required):
         raise ValueError("Missing mandatory release inputs")
     out.mkdir(parents=True,exist_ok=False)

@@ -6,4 +6,4 @@
 - Restore ownership, source/release packaging and reproducibility requirements.
 - Keep publishing and real provider acceptance subject to explicit authorization.
 
-For prior versions see HISTORY.md and the repository history.
+Full historical changelog entries retained in HISTORY.md are archival, not evidence for 0.15.9. Other changes remain in the repository history.
