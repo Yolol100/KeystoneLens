@@ -25,6 +25,8 @@ from .wcl import WCLCache, WCLClient
 SHUTDOWN_STEP_TIMEOUT_SECONDS = 0.75
 SHUTDOWN_FORCE_EXIT_SECONDS = 5.0
 DISABLE_SHUTDOWN_WATCHDOG_ENV = "KEYSTONELENS_DISABLE_FORCE_EXIT_WATCHDOG"
+MAX_CRASH_LOG_BYTES = 1_048_576
+CRASH_LOG_TAIL_BYTES = 262_144
 
 
 class App:
@@ -500,8 +502,14 @@ def _enable_dpi_awareness() -> None:
 
 def _write_crash_log(exc_type, exc_value, exc_traceback) -> None:
     try:
+        # Keep the most recent fatal report, without reading or appending an
+        # unbounded existing log. Format without capturing frame locals.
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+        header = f"[{stamp}] [FATAL] KeystoneLens {__version__} Companion fatal/callback error\n"
         text = "".join(traceback.format_exception(exc_type, exc_value, exc_traceback))
-        log_path().write_text(text, encoding="utf-8")
+        tail = text.encode("utf-8", errors="replace")[-CRASH_LOG_TAIL_BYTES:]
+        report = header + tail.decode("utf-8", errors="ignore")
+        log_path().write_text(report, encoding="utf-8")
     except OSError:
         pass
 

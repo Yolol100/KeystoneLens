@@ -272,6 +272,11 @@ jobs:
             throw "Retained native and cache regression verification failed."
           }
 
+          & $verifyPython -B "companion/source/scripts/test_retained_runtime_contracts.py" --package-root $verifyRoot
+          if ($LASTEXITCODE -ne 0) {
+            throw "Retained runtime contract verification failed."
+          }
+
           $runtimeBom = Join-Path $env:RUNNER_TEMP "KeystoneLens-runtime-SBOM.cdx.json"
           & $verifyPython -B "companion/source/scripts/verify_runtime_sbom.py" $verifyRoot $completeZip $runtimeBom
           if ($LASTEXITCODE -ne 0) {
