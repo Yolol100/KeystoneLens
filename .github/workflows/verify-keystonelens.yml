@@ -9,11 +9,7 @@ on:
       - ".github/workflows/verify-keystonelens.yml"
       - ".github/dependabot.yml"
   pull_request:
-    paths:
-      - "addon/**"
-      - "companion/source/**"
-      - ".github/workflows/verify-keystonelens.yml"
-      - ".github/dependabot.yml"
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
@@ -114,7 +110,7 @@ jobs:
         run: git diff --check HEAD^ HEAD
 
       - name: Publish source contract status
-        if: always()
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
